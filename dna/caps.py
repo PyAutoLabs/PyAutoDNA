@@ -19,10 +19,11 @@ from datetime import date
 from pathlib import Path
 
 import yaml
+from packaging.markers import Marker
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
-from packaging.version import Version
+from packaging.version import InvalidVersion, Version
 
 from .inventory import PUBLIC_REPOSITORIES
 from .schema import now
@@ -40,10 +41,11 @@ def _canon_slug(github):
 
 
 def repositories(body_map=None, allow=PUBLIC_REPOSITORIES):
-    """``(repos, not_scanned)``: library and organ repos, deduped by resolved name and URL.
+    """``(repos, withheld)``: library and organ repos, deduped by resolved name and URL.
 
-    ``repos`` is ``[{'name', 'github'}]``; ``not_scanned`` lists body-map entries outside the
-    public allowlist. Without a body map the allowlist itself is the list.
+    ``repos`` is ``[{'name', 'github'}]``. ``withheld`` counts body-map entries outside the public
+    allowlist (owner PyAutoLabs and a name in ``allow``); like the board, the feed never names
+    them. Without a body map the allowlist itself is the list.
     """
     if body_map is None:
         entries = [(name, f'{ORG}/{name}') for name in sorted(allow)]
@@ -52,26 +54,55 @@ def repositories(body_map=None, allow=PUBLIC_REPOSITORIES):
         entries = [(name, spec.get('github') or f'{ORG}/{name}')
                    for name, spec in (data.get('repos') or {}).items()
                    if isinstance(spec, dict) and spec.get('category') in CATEGORIES]
-    repos, skipped, seen = [], [], set()
+    repos, withheld, seen = [], 0, set()
     for name, github in entries:
         resolved = github.rstrip('/').split('/')[-1].removesuffix('.git')
         keys = {_canon_slug(github), resolved.lower(), name.lower()}
         if keys & seen:
             continue
         seen |= keys
-        if resolved not in allow:
-            skipped.append({'repo': resolved, 'reason': 'not in the DNA public repository allowlist'})
+        owner = _canon_slug(github).split('/')[0]
+        if resolved not in allow or owner != ORG.lower():
+            withheld += 1
             continue
         repos.append({'name': resolved, 'github': github})
-    return repos, skipped
+    return repos, withheld
 
 
-def specifiers(pyproject):
+def applies(marker, python):
+    """False only when the marker's ``python_version`` / ``python_full_version`` terms rule out
+    ``python``; every other variable is unknown here, so the line is kept."""
+    from packaging.markers import Marker, default_environment
+    parts = python.split('.')
+    env = dict(default_environment(), python_version='.'.join(parts[:2]),
+               python_full_version='.'.join((parts + ['0', '0'])[:3]))
+
+    def atom(item):
+        names = {getattr(x, 'value', None) for x in item if type(x).__name__ == 'Variable'}
+        if not names or not names <= {'python_version', 'python_full_version'}:
+            return None
+        return Marker(' '.join(x.serialize() for x in item)).evaluate(env)
+
+    def tree(items):
+        groups, group = [], []
+        for item in items:
+            if item == 'or':
+                groups.append(group); group = []
+            elif item != 'and':
+                group.append(tree(item) if isinstance(item, list) else atom(item))
+        groups.append(group)
+        values = [False if False in g else True if all(v is True for v in g) else None for g in groups]
+        return True if True in values else False if all(v is False for v in values) else None
+    return tree(marker._markers) is not False
+
+
+def specifiers(pyproject, python=None):
     """Capped requirements in one pyproject, merged per package and specifier.
 
     Covers ``project.dependencies`` and every optional-dependency group. Duplicate lines with
     the same specifier merge into one row; their markers are kept (an empty list means the
-    cap applies unconditionally). Names are PEP 503 normalised. Uncapped lines are skipped.
+    cap applies unconditionally). Names are PEP 503 normalised. Uncapped lines are skipped, and so
+    are lines whose Python markers rule out ``python`` when it is given.
     """
     project = tomllib.loads(Path(pyproject).read_text()).get('project', {})
     lines = list(project.get('dependencies', []))
@@ -81,6 +112,8 @@ def specifiers(pyproject):
     for text in lines:
         req = Requirement(text)
         if req.url or not any(s.operator in UPPER for s in req.specifier):
+            continue
+        if python and req.marker and not applies(req.marker, python):
             continue
         spec = str(SpecifierSet(str(req.specifier)))
         key = (canonicalize_name(req.name), spec)
@@ -111,7 +144,10 @@ def evaluate(specifier, compatible_stable):
     for clause in spec:
         if version in clause:
             continue
-        bound = Version(clause.version.removesuffix('.*'))
+        try:
+            bound = Version(clause.version.removesuffix('.*'))
+        except InvalidVersion:
+            raise ValueError(f'cannot compare {compatible_stable} with {clause}') from None
         if clause.operator in ('<', '<='):
             upper = True
         elif clause.operator in ('==', '===', '~='):
@@ -128,6 +164,16 @@ def _review(value):
     return value.isoformat()[:10] if isinstance(value, date) else str(value)
 
 
+#: Decision statuses (first word) under which a page's recommended range is a deliberate cap.
+#: Today's only policy page reads "Recommended 2026-11-11 (human-approved) ...".
+ACTIVE_STATUSES = {'recommended', 'accepted', 'active', 'adopted', 'declared'}
+
+
+def active(status):
+    words = str(status).split()
+    return bool(words) and words[0].strip('.:,;').lower() in ACTIVE_STATUSES
+
+
 def exemptions(root):
     """Recorded reasons for deliberate caps: ``exemptions.yaml`` plus decision front matter."""
     out = []
@@ -140,28 +186,47 @@ def exemptions(root):
             missing = {'package', 'repo', 'reason', 'review_date'} - set(entry or {})
             if missing:
                 raise ValueError(f'exemptions.yaml entry {i}: missing {sorted(missing)}')
+            unknown = set(entry) - {'package', 'repo', 'reason', 'review_date', 'specifier', 'marker'}
+            if unknown:
+                raise ValueError(f'exemptions.yaml entry {i}: unknown {sorted(unknown)}')
             review = _review(entry['review_date'])
             date.fromisoformat(review)
             out.append({'package': canonicalize_name(entry['package']), 'repo': str(entry['repo']),
-                        'reason': str(entry['reason']).strip(), 'review_date': review, 'source': 'exemptions.yaml'})
+                        'reason': str(entry['reason']).strip(), 'review_date': review, 'source': 'exemptions.yaml',
+                        'specifier': str(SpecifierSet(str(entry['specifier']))) if entry.get('specifier') else None,
+                        'marker': str(Marker(str(entry['marker']))) if entry.get('marker') else None})
     decisions = Path(root) / 'decisions'
     if decisions.is_dir():
         from .policy_docs import load_decisions
         for doc in load_decisions(decisions):
             policy = doc['policy']
-            if not policy:
+            if not policy or not active(policy['status']):
                 continue
             for package in policy['packages']:
                 out.append({'package': canonicalize_name(package), 'repo': policy['declared_in'],
                             'reason': f"decision {doc['name']}: {policy['title']}",
-                            'review_date': policy['review_date'], 'source': f"decisions/{doc['path'].name}"})
+                            'review_date': policy['review_date'], 'source': f"decisions/{doc['path'].name}",
+                            'specifier': str(SpecifierSet(str(policy['recommended'][package]))), 'marker': None})
     return out
 
 
-def exempt(package, repo, entries, today):
-    """``(reason, overdue)``: a current exemption's reason, else an overdue one's (or None)."""
+def _covers(entry, specifier, markers):
+    if entry.get('specifier') and SpecifierSet(entry['specifier']) != SpecifierSet(specifier or ''):
+        return False
+    if entry.get('marker') and (not markers or {str(Marker(m)) for m in markers} != {entry['marker']}):
+        return False
+    return True
+
+
+def exempt(package, repo, entries, today, specifier=None, markers=()):
+    """``(reason, overdue)``: a current exemption's reason, else an overdue one's (or None).
+
+    An entry with a ``specifier`` covers only that exact specifier set; one with a ``marker``
+    covers only a row whose lines all carry that marker. Decision pages always give a specifier.
+    """
     package = canonicalize_name(package)
-    matches = [e for e in entries if e['package'] == package and e['repo'] in ('*', repo)]
+    matches = [e for e in entries if e['package'] == package and e['repo'] in ('*', repo)
+               and _covers(e, specifier, markers)]
     current = [e for e in matches if date.fromisoformat(e['review_date']) >= today]
     if current:
         e = current[0]
@@ -205,7 +270,8 @@ def scan(checkout_root, root='.', body_map=None, python=None, fetch=None, today=
     checkout_root, root = Path(checkout_root), Path(root)
     today = today or date.today()
     python = python or floor_python(root)
-    repos, not_scanned = repositories(body_map)
+    repos, withheld = repositories(body_map)
+    not_scanned = []
     entries = exemptions(root)
     sources, rows, by_sha, cache = {}, [], {}, {}
     for repo in repos:
@@ -223,7 +289,7 @@ def scan(checkout_root, root='.', body_map=None, python=None, fetch=None, today=
             not_scanned.append({'repo': name, 'reason': f'no {FILE}'})
             continue
         sources[name] = sha
-        for spec in specifiers(path / FILE):
+        for spec in specifiers(path / FILE, python):
             package = spec['package']
             if package not in cache:
                 cache[package] = check(package, python, fetch)
@@ -237,9 +303,15 @@ def scan(checkout_root, root='.', body_map=None, python=None, fetch=None, today=
             elif not row['compatible_stable']:
                 row.update(state='error', error=f'no stable release on PyPI for Python {python}')
             else:
-                state = evaluate(spec['specifier'], row['compatible_stable'])
-                if state == 'stale':
-                    reason, overdue = exempt(package, name, entries, today)
+                try:
+                    state = evaluate(spec['specifier'], row['compatible_stable'])
+                except ValueError as exc:
+                    state = 'error'
+                    row['error'] = str(exc)
+                if state == 'error':
+                    row['state'] = state
+                elif state == 'stale':
+                    reason, overdue = exempt(package, name, entries, today, spec['specifier'], spec['markers'])
                     if reason:
                         row.update(state='exempt', reason=reason)
                     else:
@@ -249,7 +321,8 @@ def scan(checkout_root, root='.', body_map=None, python=None, fetch=None, today=
             rows.append(row)
     counts = {state: sum(r['state'] == state for r in rows) for state in STATES}
     doc = {'schema': SCHEMA, 'date': now(), 'python': python, 'sources': sources,
-           'not_scanned': sorted(not_scanned, key=lambda r: r['repo']), 'counts': counts, 'rows': rows}
+           'not_scanned': sorted(not_scanned, key=lambda r: r['repo']), 'withheld': withheld,
+           'counts': counts, 'rows': rows}
     validate(doc)
     return doc
 
@@ -271,6 +344,10 @@ def validate(doc):
     for item in doc['not_scanned']:
         if set(item) != {'repo', 'reason'}:
             raise ValueError('caps: not_scanned entries are {repo, reason}')
+    if 'counts' in doc and doc['counts'] != {s: sum(r.get('state') == s for r in doc['rows']) for s in STATES}:
+        raise ValueError('caps: counts do not match the rows')
+    if not isinstance(doc.get('withheld', 0), int):
+        raise ValueError('caps: withheld is a count')
     for row in doc['rows']:
         if ROW_REQUIRED - set(row) or set(row) - ROW_FIELDS:
             raise ValueError(f'caps: bad row fields {sorted(set(row))}')
@@ -280,4 +357,15 @@ def validate(doc):
             raise ValueError('caps: error rows, and only error rows, carry an error')
         if row['state'] == 'exempt' and not row.get('reason'):
             raise ValueError('caps: exempt rows need a reason')
+    return doc
+
+
+def complete(doc):
+    """Refuse to publish a partial record: a run that read no pyproject, or that is missing the
+    checkout of a listed repository, would read as "no stale caps". The CLI writes no file then."""
+    missing = sorted(r['repo'] for r in doc['not_scanned'] if r['reason'] == 'no checkout')
+    if missing:
+        raise ValueError(f"caps: no checkout for {', '.join(missing)}; caps.json not written")
+    if not doc['sources']:
+        raise ValueError('caps: no pyproject.toml was read; caps.json not written')
     return doc

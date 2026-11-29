@@ -26,8 +26,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -e .
-      # caps.json must not block the dashboard: if these steps fail, caps.json is missing and
-      # its readers treat the record as absent, never as "no stale caps".
+      # caps.json must not block the dashboard: if these steps fail, caps.json is missing (the
+      # caps step writes nothing for a partial run) and its readers treat the record as absent,
+      # never as "no stale caps". The failed step and its ::error annotation stay visible.
       - name: Fetch the body map and the public library and organ checkouts (read-only)
         continue-on-error: true
         run: |
@@ -36,11 +37,13 @@ jobs:
           python -m dna caps --body-map .mind/repos.yaml --list-repos > .caps/repos.json
           for row in $(jq -r '.[] | .name + "=" + .github' .caps/repos.json); do
             git clone --quiet --depth 1 "https://github.com/${row#*=}.git" ".caps/${row%%=*}" \
-              || echo "::warning::could not clone ${row#*=}; it is listed as not scanned"
+              || echo "::warning::could not clone ${row#*=}; caps.json will not be published"
           done
       - name: Check dependency caps against PyPI
         continue-on-error: true
-        run: python -m dna caps --checkout-root .caps --body-map .mind/repos.yaml --out _site/caps.json
+        run: |
+          python -m dna caps --checkout-root .caps --body-map .mind/repos.yaml --out _site/caps.json \
+            || { echo "::error title=caps.json not published::the caps check failed or was partial; see this step's log"; exit 1; }
       - run: python -m dna board --brain .brain --output _site
       - run: python .brain/board/_state.py _site/state.json
       - uses: actions/upload-pages-artifact@v3

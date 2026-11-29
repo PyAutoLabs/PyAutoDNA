@@ -382,12 +382,13 @@ def render_matrix(checks):
 def render_caps(path):
     """A small "Stale caps" count from caps.json when `dna caps` ran before the board."""
     if not path.exists():
-        return ''
+        return '<h3 id="stale-caps">Stale caps</h3><p>No caps check recorded.</p>'
     from .caps import validate as validate_caps
     doc = validate_caps(json.loads(path.read_text()))
     count = {s: sum(r['state'] == s for r in doc['rows']) for s in ('stale', 'exempt', 'error')}
     text = (f"{count['stale']} stale, {count['exempt']} exempt, {count['error']} could not be checked, across "
-            f"{len(doc['sources'])} pyprojects for Python {doc['python']} ({doc['date']}).")
+            f"{len(doc['sources'])} pyprojects for Python {doc['python']}; "
+            f"{len(doc['not_scanned']) + doc.get('withheld', 0)} repositories not scanned ({doc['date']}).")
     return ('<h3 id="stale-caps">Stale caps</h3><p>' + esc(text) + ' <a href="caps.json">caps.json</a></p>'
             '<p class="muted">A cap is stale when the newest stable release falls outside it; exemptions record a reason and a review date.</p>')
 

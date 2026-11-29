@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "DNA stale dependency caps v1 (caps.json)",
-  "$comment": "Written by `python -m dna caps` (PyAutoDNA#9) and published next to board.json. dna.caps.validate is normative. A row is one capped specifier (upper bound or pin) per package per pyproject, with duplicate lines merged. stale: the newest stable PyPI release for `python` is excluded by an upper bound or pin and no current exemption applies. exempt: stale, but exemptions.yaml or a decision page records a reason (in `reason`). error: PyPI could not be read after one retry, or has no stable release for `python`; never read an error as not stale. `reason` on a stale row names a lapsed exemption.",
+  "$comment": "Written by `python -m dna caps` (PyAutoDNA#9) and published next to board.json. dna.caps.validate is normative. A row is one capped specifier (upper bound or pin) per package and specifier per pyproject: lines with the same package and specifier merge, keeping their markers; lines whose python_version / python_full_version markers rule out `python` are skipped. stale: the newest stable PyPI release for `python` is excluded by an upper bound or pin and no current exemption applies. exempt: stale, but exemptions.yaml or a decision page records a reason (in `reason`). error: PyPI could not be read after one retry, or has no stable release for `python`; never read an error as not stale. `reason` on a stale row names a lapsed exemption. PyPI's JSON API is served through a cache, so a release published in the last hours may not show yet; a cap reads current until the next daily run sees it.",
   "type": "object",
   "required": ["schema", "date", "python", "sources", "not_scanned", "rows"],
   "properties": {
@@ -15,7 +15,7 @@
     },
     "not_scanned": {
       "type": "array",
-      "description": "Library and organ repositories that were not read, with why.",
+      "description": "Allowlisted library and organ repositories that were not read, with why (no pyproject.toml, same commit as another). A run missing a checkout writes no caps.json at all.",
       "items": {
         "type": "object",
         "required": ["repo", "reason"],
@@ -23,9 +23,10 @@
         "properties": {"repo": {"type": "string"}, "reason": {"type": "string"}}
       }
     },
+    "withheld": {"type": "integer", "description": "Library and organ repositories in the body map outside DNA's public allowlist (owner PyAutoLabs and a name in dna.inventory.PUBLIC_REPOSITORIES); counted, never named."},
     "counts": {
       "type": "object",
-      "description": "Rows per state (convenience; recomputable from rows).",
+      "description": "Rows per state; dna.caps.validate checks it against rows.",
       "properties": {
         "stale": {"type": "integer"}, "current": {"type": "integer"},
         "exempt": {"type": "integer"}, "error": {"type": "integer"}

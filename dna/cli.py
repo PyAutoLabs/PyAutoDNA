@@ -82,13 +82,13 @@ def main(argv=None):
         elif cmd in {"adopt", "rollback"}: result = store.adopt(args.campaign, args.environment, args.inventory, cmd == "rollback", getattr(args, "reason", None))
         elif cmd == "show": result = store.get(args.digest) if args.digest else store.records()
         elif cmd == "caps":
-            from .caps import repositories, scan
+            from .caps import complete, repositories, scan
             if args.list_repos:
                 result = repositories(args.body_map)[0]
             else:
                 if not args.checkout_root:
                     raise ValueError("caps requires --checkout-root")
-                doc = scan(args.checkout_root, Path(args.root), args.body_map, args.python)
+                doc = complete(scan(args.checkout_root, Path(args.root), args.body_map, args.python))
                 path = Path(args.out); path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(json.dumps(doc, indent=2) + "\n")
                 result = {"out": str(path), "python": doc["python"], "counts": doc["counts"],
