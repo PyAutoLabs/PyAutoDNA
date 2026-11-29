@@ -299,8 +299,31 @@ class Caps(unittest.TestCase):
         html = render_caps(out)
         self.assertIn('Stale caps', html)
         self.assertIn(f"0 stale, 0 exempt, {len(doc['rows'])} could not be checked", html)
-        self.assertIn('2 repositories not scanned', html)  # the two withheld body-map repos
+        self.assertIn('3 pyprojects checked for Python 3.12; 2 withheld (', html)  # nothing else missing
         self.assertIn('No caps check recorded', render_caps(self.tmp / 'missing.json'))
+
+    def test_board_splits_missing_pyprojects_from_withheld(self):
+        from dna.board import render_caps
+        doc = self.scan()
+        doc = dict(doc, not_scanned=[{'repo': 'PyAutoBrain', 'reason': 'no pyproject.toml'},
+                                     {'repo': 'PyAutoMind', 'reason': 'no pyproject.toml'},
+                                     {'repo': 'PyAutoConf', 'reason': 'same commit as PyAutoNerves'}])
+        path = self.tmp / 'caps.json'
+        path.write_text(json.dumps(doc))
+        html = render_caps(path)
+        self.assertIn('2 pyprojects checked for Python 3.12; 2 repositories have no pyproject; '
+                      '1 repository not scanned (same commit); 2 withheld (', html)
+        self.assertNotIn('repositories not scanned', html)
+
+    def test_marker_fallback_keeps_the_line(self):
+        from unittest import mock
+        from packaging.markers import Marker
+        marker = Marker('python_version < "3.10"')
+        with mock.patch.object(marker, '_markers', [object()]):  # a shape this code does not know
+            self.assertTrue(applies(marker, '3.12'))
+        with mock.patch.object(marker, '_markers', None):
+            self.assertTrue(applies(marker, '3.12'))
+        self.assertFalse(applies(marker, '3.12'))
 
 if __name__ == '__main__':
     unittest.main()

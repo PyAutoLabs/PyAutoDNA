@@ -386,9 +386,17 @@ def render_caps(path):
     from .caps import validate as validate_caps
     doc = validate_caps(json.loads(path.read_text()))
     count = {s: sum(r['state'] == s for r in doc['rows']) for s in ('stale', 'exempt', 'error')}
-    text = (f"{count['stale']} stale, {count['exempt']} exempt, {count['error']} could not be checked, across "
-            f"{len(doc['sources'])} pyprojects for Python {doc['python']}; "
-            f"{len(doc['not_scanned']) + doc.get('withheld', 0)} repositories not scanned ({doc['date']}).")
+    text = (f"{count['stale']} stale, {count['exempt']} exempt, {count['error']} could not be checked; "
+            f"{len(doc['sources'])} pyprojects checked for Python {doc['python']}")
+    reasons = {}
+    for item in doc['not_scanned']:
+        reason = 'have no pyproject' if item['reason'].startswith('no pyproject') else 'not scanned (' + item['reason'].split(' as ')[0] + ')'
+        reasons[reason] = reasons.get(reason, 0) + 1
+    for reason, n in sorted(reasons.items()):
+        text += f"; {n} {'repository' if n == 1 else 'repositories'} {reason}"
+    if doc.get('withheld'):
+        text += f"; {doc['withheld']} withheld"
+    text += f" ({doc['date']})."
     return ('<h3 id="stale-caps">Stale caps</h3><p>' + esc(text) + ' <a href="caps.json">caps.json</a></p>'
             '<p class="muted">A cap is stale when the newest stable release falls outside it; exemptions record a reason and a review date.</p>')
 

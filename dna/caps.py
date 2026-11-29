@@ -71,7 +71,13 @@ def repositories(body_map=None, allow=PUBLIC_REPOSITORIES):
 
 def applies(marker, python):
     """False only when the marker's ``python_version`` / ``python_full_version`` terms rule out
-    ``python``; every other variable is unknown here, so the line is kept."""
+    ``python``; every other variable is unknown here, so the line is kept.
+
+    This walks packaging's private marker tree (``Marker._markers``: tuples of ``Variable`` /
+    ``Op`` / ``Value`` nodes joined by ``'and'`` / ``'or'``, with ``serialize()``), stable from
+    packaging 22 to 26 while pyproject allows ``packaging>=23``. Any other shape falls back to
+    "applies": the line is kept and judged, never silently dropped.
+    """
     from packaging.markers import Marker, default_environment
     parts = python.split('.')
     env = dict(default_environment(), python_version='.'.join(parts[:2]),
@@ -93,7 +99,10 @@ def applies(marker, python):
         groups.append(group)
         values = [False if False in g else True if all(v is True for v in g) else None for g in groups]
         return True if True in values else False if all(v is False for v in values) else None
-    return tree(marker._markers) is not False
+    try:
+        return tree(marker._markers) is not False
+    except Exception:  # an unexpected internal shape in a future packaging release
+        return True
 
 
 def specifiers(pyproject, python=None):
