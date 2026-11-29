@@ -1,0 +1,28 @@
+# Deliberate dependency caps: a stale cap listed here is reported as `exempt`, not `stale`, in
+# caps.json (`python -m dna caps`, PyAutoDNA#9). Each entry names the package, the repository
+# that declares the cap (or '*' for every library and organ), the recorded reason and a review
+# date. After the review date the exemption lapses and the cap is reported stale again until the
+# entry is renewed or the cap is lifted. Decision pages in decisions/ with policy front matter
+# (packages, declared_in, review_date) count as exemptions too, so the jax/jaxlib range is
+# covered by decisions/jax-cpu-policy-2026-11.md and is not repeated here.
+schema_version: 1
+exemptions:
+  # Sampler doctrine (PyAutoHeart dep_audit, tier 4): sampler version changes can alter
+  # scientific results, so samplers stay pinned until an upgrade is validated.
+  - {package: dynesty, repo: '*', review_date: '2027-05-29',
+     reason: 'Sampler doctrine: sampler version changes can alter results; upgrade only with a validated comparison.'}
+  - {package: nautilus-sampler, repo: '*', review_date: '2027-05-29',
+     reason: 'Sampler doctrine: sampler version changes can alter results; upgrade only with a validated comparison.'}
+  - {package: zeus-mcmc, repo: '*', review_date: '2027-05-29',
+     reason: 'Sampler doctrine: sampler version changes can alter results; upgrade only with a validated comparison.'}
+  - {package: ultranest, repo: '*', review_date: '2027-05-29',
+     reason: 'Sampler doctrine: sampler version changes can alter results; upgrade only with a validated comparison.'}
+  - {package: emcee, repo: '*', review_date: '2027-05-29',
+     reason: 'Sampler doctrine: sampler version changes can alter results; upgrade only with a validated comparison.'}
+  - {package: getdist, repo: '*', review_date: '2027-05-29',
+     reason: 'Posterior analysis beside the samplers: pinned with them so plotted results stay comparable.'}
+  # Annotated pins in PyAutoArray's pyproject.toml.
+  - {package: finufft, repo: PyAutoArray, review_date: '2027-02-28',
+     reason: 'Intel macOS only: 2.4.x is the last series with an x86_64 macOS wheel, so pip does not try to build the 2.5 sdist (pyproject comment).'}
+  - {package: nufftax, repo: PyAutoArray, review_date: '2027-02-28',
+     reason: 'Interferometer JAX extra: transform_mapping_matrix relies on the batched nufft2d2 gradient (0.6.1 floor, pyproject comment); the 0.6 series is the validated range.'}

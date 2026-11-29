@@ -44,3 +44,16 @@ These are snapshots of authoritative declarations at audit time, not new support
 policy. CI findings identify source filenames/line numbers for human review;
 DNA does not execute workflow code. Public compatibility rows should retain only
 approved package/repository identities and declarative constraints.
+
+`caps.json` (schema `dna_caps/1`, `schemas/caps.schema.json`, PyAutoDNA#9) is
+the stale dependency cap record. `python -m dna caps --checkout-root DIR
+[--body-map repos.yaml]` reads the `pyproject.toml` of each library and organ
+checkout (workspace requirements are out of scope) and evaluates every upper
+bound or pin against the newest stable PyPI release for the `support.yaml`
+Python floor. Repositories come from the PyAutoMind body map when given, else
+from `dna.inventory.PUBLIC_REPOSITORIES`; only allowlisted repositories are
+scanned, deduped by resolved name, URL and commit. Package names in rows are
+read from those public declarations. A PyPI failure is retried once and then
+recorded as an `error` row, never as current. A stale cap with a reason in
+`exemptions.yaml` (package, repository or `*`, reason, review date) or in a
+decision page's policy front matter is `exempt` until its review date.
