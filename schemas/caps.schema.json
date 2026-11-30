@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DNA stale dependency caps v1 (caps.json)",
+  "$comment": "Written by `python -m dna caps` (PyAutoDNA#9) and published next to board.json. dna.caps.validate is normative. A row is one capped specifier (upper bound or pin) per package and specifier per pyproject: lines with the same package and specifier merge, keeping their markers; lines whose python_version / python_full_version markers rule out `python` are skipped. stale: the newest stable PyPI release for `python` is excluded by an upper bound or pin and no current exemption applies. exempt: stale, but exemptions.yaml or a decision page records a reason (in `reason`). error: PyPI could not be read after one retry, or has no stable release for `python`; never read an error as not stale. `reason` on a stale row names a lapsed exemption. PyPI's JSON API is served through a cache, so a release published in the last hours may not show yet; a cap reads current until the next daily run sees it.",
+  "type": "object",
+  "required": ["schema", "date", "python", "sources", "not_scanned", "rows"],
+  "properties": {
+    "schema": {"const": "dna_caps/1"},
+    "date": {"type": "string", "format": "date-time", "description": "UTC time the PyPI checks ran."},
+    "python": {"type": "string", "description": "Python version releases are judged for: the support.yaml floor."},
+    "sources": {
+      "type": "object",
+      "description": "Scanned repository -> checkout commit SHA (null if not a git checkout).",
+      "additionalProperties": {"type": ["string", "null"]}
+    },
+    "not_scanned": {
+      "type": "array",
+      "description": "Allowlisted library and organ repositories that were not read, with why (no pyproject.toml, same commit as another). A run missing a checkout writes no caps.json at all.",
+      "items": {
+        "type": "object",
+        "required": ["repo", "reason"],
+        "additionalProperties": false,
+        "properties": {"repo": {"type": "string"}, "reason": {"type": "string"}}
+      }
+    },
+    "withheld": {"type": "integer", "description": "Library and organ repositories in the body map outside DNA's public allowlist (owner PyAutoLabs and a name in dna.inventory.PUBLIC_REPOSITORIES); counted, never named."},
+    "counts": {
+      "type": "object",
+      "description": "Rows per state; dna.caps.validate checks it against rows.",
+      "properties": {
+        "stale": {"type": "integer"}, "current": {"type": "integer"},
+        "exempt": {"type": "integer"}, "error": {"type": "integer"}
+      }
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["repo", "file", "package", "specifier", "latest", "compatible_stable", "state"],
+        "additionalProperties": false,
+        "properties": {
+          "repo": {"type": "string"},
+          "file": {"const": "pyproject.toml"},
+          "package": {"type": "string", "description": "PEP 503 normalised name."},
+          "specifier": {"type": "string", "description": "Normalised specifier set, e.g. \"<2.1.0,>=2.0.32\"."},
+          "pin": {"type": "boolean", "description": "The specifier contains == or ===."},
+          "markers": {"type": "array", "items": {"type": "string"}, "description": "Environment markers of the merged lines; empty means unconditional."},
+          "latest": {"type": ["string", "null"], "description": "Newest release on PyPI, any kind."},
+          "compatible_stable": {"type": ["string", "null"], "description": "Newest non-yanked stable release with files for `python`."},
+          "state": {"enum": ["stale", "current", "exempt", "error"]},
+          "reason": {"type": "string"},
+          "error": {"type": "string"}
+        }
+      }
+    }
+  }
+}

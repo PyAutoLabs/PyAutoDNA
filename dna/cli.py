@@ -27,6 +27,11 @@ def main(argv=None):
         p = sub.add_parser(command); p.add_argument("campaign"); p.add_argument("environment"); p.add_argument("inventory")
         if command == "rollback": p.add_argument("--reason", required=True)
     p = sub.add_parser("show"); p.add_argument("digest", nargs="?")
+    p = sub.add_parser("caps", help="check library and organ dependency caps against PyPI (caps.json)")
+    p.add_argument("--checkout-root", help="directory holding one checkout per repository, named by repository")
+    p.add_argument("--body-map", help="PyAutoMind repos.yaml; default: DNA's public repository allowlist")
+    p.add_argument("--python", help="Python version to judge releases for; default: the support.yaml floor")
+    p.add_argument("--out", default="caps.json"); p.add_argument("--list-repos", action="store_true", help="print the repositories to check out, then stop")
     p = sub.add_parser("board"); p.add_argument("--brain", required=True); p.add_argument("--output", default="_site"); p.add_argument("--max-age-days", type=int, default=7)
     args = parser.parse_args(argv)
     store = Store(Path(args.root) / "private")
@@ -76,6 +81,19 @@ def main(argv=None):
         elif cmd == "promote": result = store.promote(args.campaign, args.validation)
         elif cmd in {"adopt", "rollback"}: result = store.adopt(args.campaign, args.environment, args.inventory, cmd == "rollback", getattr(args, "reason", None))
         elif cmd == "show": result = store.get(args.digest) if args.digest else store.records()
+        elif cmd == "caps":
+            from .caps import complete, repositories, scan
+            if args.list_repos:
+                result = repositories(args.body_map)[0]
+            else:
+                if not args.checkout_root:
+                    raise ValueError("caps requires --checkout-root")
+                doc = complete(scan(args.checkout_root, Path(args.root), args.body_map, args.python))
+                path = Path(args.out); path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(doc, indent=2) + "\n")
+                result = {"out": str(path), "python": doc["python"], "counts": doc["counts"],
+                          "sources": doc["sources"], "not_scanned": doc["not_scanned"],
+                          "stale": [f"{r['repo']}:{r['package']} {r['specifier']} (latest {r['compatible_stable']})" for r in doc["rows"] if r["state"] == "stale"]}
         elif cmd == "board":
             from .board import render
             result = render(Path(args.root), Path(args.brain), Path(args.output), args.max_age_days)

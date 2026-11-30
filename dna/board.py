@@ -379,6 +379,28 @@ def render_matrix(checks):
     return body
 
 
+def render_caps(path):
+    """A small "Stale caps" count from caps.json when `dna caps` ran before the board."""
+    if not path.exists():
+        return '<h3 id="stale-caps">Stale caps</h3><p>No caps check recorded.</p>'
+    from .caps import validate as validate_caps
+    doc = validate_caps(json.loads(path.read_text()))
+    count = {s: sum(r['state'] == s for r in doc['rows']) for s in ('stale', 'exempt', 'error')}
+    text = (f"{count['stale']} stale, {count['exempt']} exempt, {count['error']} could not be checked; "
+            f"{len(doc['sources'])} pyprojects checked for Python {doc['python']}")
+    reasons = {}
+    for item in doc['not_scanned']:
+        reason = 'have no pyproject' if item['reason'].startswith('no pyproject') else 'not scanned (' + item['reason'].split(' as ')[0] + ')'
+        reasons[reason] = reasons.get(reason, 0) + 1
+    for reason, n in sorted(reasons.items()):
+        text += f"; {n} {'repository' if n == 1 else 'repositories'} {reason}"
+    if doc.get('withheld'):
+        text += f"; {doc['withheld']} withheld"
+    text += f" ({doc['date']})."
+    return ('<h3 id="stale-caps">Stale caps</h3><p>' + esc(text) + ' <a href="caps.json">caps.json</a></p>'
+            '<p class="muted">A cap is stale when the newest stable release falls outside it; exemptions record a reason and a review date.</p>')
+
+
 def render(root, brain, output, max_age_days=7):
     theme = module(brain / 'board/_theme.py', 'dna_theme')
     state_contract = module(brain / 'board/_state.py', 'dna_state')
@@ -482,6 +504,7 @@ def render(root, brain, output, max_age_days=7):
         body += '<p class="muted">Python-compatible metadata does not prove platform, GPU or full-stack compatibility. Newer releases are candidates for validation.</p>'
     else:
         body += '<p>No upstream release check recorded.</p>'
+    body += render_caps(output / 'caps.json')
     audits = latest(records, 'audit', lambda r: r['inventory'])
     body += '<h3>Declared compatibility</h3>'
     if audits:

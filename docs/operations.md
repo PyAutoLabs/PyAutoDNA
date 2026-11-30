@@ -60,3 +60,15 @@ For git/runtime constraints, import a stack record with `repositories` entries
 (name, sha, dirty) and `runtime_flags` mapping; compare/adoption enforce them.
 
 The initial RAL receipt is a shared-virtualenv observation taken on the login node. It does not certify CPU or GPU compute-node behavior. Raw receipts remain private; the public board includes only approved package names and source identities.
+
+## Stale dependency caps
+
+```bash
+python -m dna caps --checkout-root ../ --body-map ../PyAutoMind/repos.yaml --out caps.json
+```
+
+`caps` writes `caps.json` (see contracts) from the library and organ checkouts
+named by repository under `--checkout-root`; it changes no requirement. The DNA
+dashboard workflow runs it daily at 03:41 UTC on fresh shallow clones and
+publishes `caps.json` next to `board.json`. To accept a deliberate cap, add an
+entry with a reason and a review date to `exemptions.yaml`.
