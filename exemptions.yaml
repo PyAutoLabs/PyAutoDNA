@@ -29,3 +29,8 @@ exemptions:
      reason: 'Intel macOS only: 2.4.x is the last series with an x86_64 macOS wheel, so pip does not try to build the 2.5 sdist (pyproject comment).'}
   - {package: nufftax, repo: PyAutoArray, review_date: '2027-02-28', specifier: '>=0.6.1,<0.7.0',
      reason: 'Interferometer JAX extra: transform_mapping_matrix relies on the batched nufft2d2 gradient (0.6.1 floor, pyproject comment); the 0.6 series is the validated range.'}
+  # PyAutoReduce's `hst` extra (decisions/reduction-stack-2026-12.md).
+  - {package: spherical-geometry, repo: PyAutoReduce, review_date: '2027-03-31', specifier: '>=1.3.5,<1.4',
+     reason: 'stsci.skypac 1.0.12 calls a method spherical_geometry 1.4.0 removed, which silently changes the sky subtraction. Lift when skypac is fixed.'}
+  - {package: tweakwcs, repo: PyAutoReduce, review_date: '2027-03-31', specifier: '>=0.8.7,<0.9.1',
+     reason: 'tweakwcs 0.9.1 and later need spherical_geometry 1.4. Lift with the spherical_geometry cap.'}
