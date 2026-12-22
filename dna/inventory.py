@@ -11,7 +11,7 @@ from .schema import record
 
 PUBLIC_REPOSITORIES = {"PyAutoBrain", "PyAutoMind", "PyAutoDNA", "PyAutoNerves", "PyAutoFit", "PyAutoArray", "PyAutoGalaxy", "PyAutoLens", "PyAutoCTI", "PyAutoReduce", "PyAutoHeart", "PyAutoHands"}
 
-PUBLIC_PACKAGES = {"anesthetic", "astropy", "matplotlib", "scikit-learn", "dynesty", "nautilus-sampler", "emcee", "zeus-mcmc", "corner", "optax", "blackjax", "numpyro", "tensorflow-probability", "tfp-nightly", "nufftax", "jax-cuda12-plugin", "jax-cuda12-pjrt", "jax-cuda13-plugin", "jax-cuda13-pjrt", "autofit", "autoarray", "autogalaxy", "autolens", "autocti", "autonerves", "jax", "jaxlib", "numpy", "scipy", "numba", "python", "pyautodna", "packaging", "pyyaml"}
+PUBLIC_PACKAGES = {"anesthetic", "astropy", "matplotlib", "scikit-learn", "dynesty", "nautilus-sampler", "emcee", "zeus-mcmc", "corner", "optax", "blackjax", "numpyro", "tensorflow-probability", "tfp-nightly", "nufftax", "jax-cuda12-plugin", "jax-cuda12-pjrt", "jax-cuda13-plugin", "jax-cuda13-pjrt", "autofit", "autoarray", "autogalaxy", "autolens", "autocti", "autonerves", "pyautoreduce", "astroquery", "photutils", "drizzlepac", "drizzle", "spherical-geometry", "tweakwcs", "stsci-skypac", "pykoa", "psfr", "stpsf", "starred-astro", "deepcr", "crds", "jax", "jaxlib", "numpy", "scipy", "numba", "python", "pyautodna", "packaging", "pyyaml"}
 
 #: XLA options that may appear on public boards: compile/runtime switches with no paths, hosts
 #: or secrets in their values. Anything else in XLA_FLAGS stays private.
@@ -48,7 +48,7 @@ def collect(environment, repositories=(), probe_backend=False):
         repos.append({"name": path.name, "sha": sha, "dirty": (lambda status: None if status is None else bool(status))(command(["git", "status", "--porcelain"], path)),
                       "path": str(path), "branch": command(["git", "branch", "--show-current"], path)})
     imports = {}
-    for name in ("autofit", "autoarray", "autogalaxy", "autolens", "autocti", "autonerves", "jax"):
+    for name in ("autofit", "autoarray", "autogalaxy", "autolens", "autocti", "autoreduce", "autonerves", "jax"):
         try:
             spec = importlib.util.find_spec(name)
             imports[name] = spec.origin if spec else None
